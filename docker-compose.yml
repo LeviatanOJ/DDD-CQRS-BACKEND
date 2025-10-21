@@ -1,0 +1,157 @@
+name: ddd-cqrs-infra
+services:
+  # ---------- KAFKA ----------
+  kafka:
+    image: apache/kafka:3.8.0
+    container_name: kafka
+    restart: unless-stopped
+    ports:
+      - "9092:9092" # interno/host para otros contenedores y clientes locales
+      - "9094:9094" # opcional: listener externo para clientes en tu host
+    environment:
+      # ---- KRaft (sin Zookeeper)
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_LOG_DIRS: /tmp/kraft-combined-logs
+
+      # ---- Listeners (interno + externo)
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:9094
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,EXTERNAL://localhost:9094
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+
+      # ---- Single node (factores de réplica)
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list || exit 1",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+    networks: [dddnet]
+
+  # ---------- KAFKA UI ----------
+  kafka-ui:
+    image: provectuslabs/kafka-ui:latest
+    container_name: kafka-ui
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      - KAFKA_CLUSTERS_0_NAME=local
+      - KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS=kafka:9092
+    depends_on:
+      kafka:
+        condition: service_healthy
+    networks: [dddnet]
+
+  # ---------- POSTGRES WRITE ----------
+  postgres_write:
+    image: postgres:16
+    container_name: postgres_write
+    restart: unless-stopped
+    ports:
+      - "5433:5432"
+    environment:
+      - POSTGRES_USER=write_user
+      - POSTGRES_PASSWORD=write_pass
+      - POSTGRES_DB=users_write
+    volumes:
+      - pgdata_write:/var/lib/postgresql/data
+      - ./db-init/write:/docker-entrypoint-initdb.d
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U write_user -d users_write"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks: [dddnet]
+
+  # ---------- POSTGRES READ ----------
+  postgres_read:
+    image: postgres:16
+    container_name: postgres_read
+    restart: unless-stopped
+    ports:
+      - "5434:5432"
+    environment:
+      - POSTGRES_USER=read_user
+      - POSTGRES_PASSWORD=read_pass
+      - POSTGRES_DB=users_read
+    volumes:
+      - pgdata_read:/var/lib/postgresql/data
+      - ./db-init/read:/docker-entrypoint-initdb.d
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U read_user -d users_read"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks: [dddnet]
+
+  # ---------- USER COMMAND SERVICE ----------
+  user-command-service:
+    build:
+      context: .
+      dockerfile: ./apps/user-command-service/Dockerfile
+    container_name: user-command-service
+    env_file:
+      - ./apps/user-command-service/.env
+    depends_on:
+      kafka:
+        condition: service_healthy
+      postgres_write:
+        condition: service_started
+    restart: unless-stopped
+    networks: [dddnet]
+
+  # ---------- USER QUERY SERVICE ----------
+  user-query-service:
+    build:
+      context: .
+      dockerfile: ./apps/user-query-service/Dockerfile
+    container_name: user-query-service
+    env_file:
+      - ./apps/user-query-service/.env
+    depends_on:
+      kafka:
+        condition: service_healthy
+      postgres_read:
+        condition: service_started
+    restart: unless-stopped
+    networks: [dddnet]
+
+  # ---------- API GATEWAY ----------
+  api-gateway-service:
+    build:
+      context: .
+      dockerfile: ./apps/api-gateway/Dockerfile
+    container_name: api-gateway-service
+    env_file:
+      - ./apps/api-gateway/.env
+    depends_on:
+      kafka:
+        condition: service_healthy
+    ports:
+      - "3000:3000"
+    restart: unless-stopped
+    networks: [dddnet]
+
+# ---------- Volúmenes persistentes ----------
+volumes:
+  pgdata_write:
+  pgdata_read:
+
+# ---------- Red compartida ----------
+networks:
+  dddnet:
+    driver: bridge

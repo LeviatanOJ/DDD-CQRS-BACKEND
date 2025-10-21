@@ -1,0 +1,59 @@
+# ================================================
+# 🧱 Node & NestJS
+# ================================================
+node_modules/
+dist/
+build/
+.cache/
+tmp/
+temp/
+
+# ================================================
+# 🧰 Logs
+# ================================================
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+*.log
+
+# ================================================
+# 🐋 Docker
+# ================================================
+# Volúmenes y datos persistentes
+pgdata_write/
+pgdata_read/
+# Archivos temporales de Compose
+docker-compose.override.yml
+docker-compose.dev.yml
+*.pid
+*.seed
+*.dump
+
+# ================================================
+# 🧪 Tests y coverage
+# ================================================
+coverage/
+*.lcov
+jest-html-reporters-*
+*.spec.ts
+*.test.ts
+
+# ================================================
+# 🧩 IDEs / OS / Tools
+# ================================================
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db 
+*.swp
+*.swo
+*.orig
+*.bak
+
+# ================================================
+# 🗂️ Compilación TypeScript
+# ================================================
+*.tsbuildinfo
+tsconfig.build.tsbuildinfo
